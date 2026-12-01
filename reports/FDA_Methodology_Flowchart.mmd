@@ -1,0 +1,148 @@
+%%{init: {"theme":"base","flowchart":{"nodeSpacing":28,"rankSpacing":42,"curve":"basis"},"themeCSS":".nodeLabel, .edgeLabel, .label foreignObject div, .cluster-label { direction: rtl; } .cluster-label .nodeLabel{font-weight:bold;font-size:17px}","themeVariables":{"fontFamily":"DejaVu Sans, Arial","fontSize":"14px","primaryColor":"#EAF2FA","primaryBorderColor":"#2E86AB","lineColor":"#555"}}}%%
+flowchart TD
+  subgraph S0["שלב 0 · שאלת המחקר"]
+    Q["אילו סוגי הפרות מופיעים במכתבי האזהרה של FDA<br/>וכיצד השתנה התמהיל בין 2021 ל-2026?"]
+  end
+
+  subgraph S1["שלב 1 · איסוף הנתונים (Web Scraping)"]
+    A1["API של טבלת מכתבי האזהרה<br/>100 שורות בכל בקשה · 3,779 מכתבים"]
+    A2{"משרד מנפיק של<br/>תרופות או ביולוגיה?<br/>ותאריך 2021–2026?"}
+    A3["לא נכלל<br/>2,447 מכתבים"]
+    A4["הורדת המכתב המלא<br/>requests + BeautifulSoup · השהיה 0.4 שניות"]
+    A5[("medical_warning_letters.jsonl<br/>1,332 מכתבים")]
+    A1 --> A2
+    A2 -- לא --> A3
+    A2 -- כן --> A4 --> A5
+  end
+
+  subgraph S2["שלב 2 · הכנת הטקסט"]
+    P1["חיתוך גוף המכתב<br/>מהפנייה ועד החתימה"]
+    P2["ניקוי: אותיות קטנות · הסרת מספרים וקישורים<br/>681 מילות עצירה (רגילות + משפטיות)"]
+    P3["חלוקה לקטעים של 150 מילים<br/>עד 20 לכל מכתב · 17,427 קטעים"]
+    P4["חלוקה לפסקאות<br/>עד 8 לכל מכתב · עד 1,000 תווים"]
+    P1 --> P4
+    P1 --> P3
+    P1 --> P2
+  end
+
+  subgraph BC["ענף 3 · בלש הסיווג: לאיזו קטגוריה שייך המכתב?<br/>&nbsp;"]
+    C1["DeBERTa-v3 Zero-Shot (NLI)<br/>לכל פסקה × 5 קטגוריות"]
+    C2["ייצור · שיווק · ייצור מורכב<br/>מחקר קליני · לא רלוונטי"]
+    C3{"הקטגוריה החזקה גבוהה<br/>מ'לא רלוונטי'?"}
+    C4["הפסקה לא מצביעה<br/>23.8% מהפסקאות"]
+    C5["קול לכל קטגוריה ≥ 0.5<br/>רוב קולות = נושא המכתב<br/>+ 3 פסקאות ראיה"]
+    CR["מסקנה: 88.5% התאמה לנושא הרשמי<br/>על 1,199 מכתבים<br/>90.4% התאמה ל-BERTopic"]
+    C1 --> C2 --> C3
+    C3 -- לא --> C4
+    C3 -- כן --> C5 --> CR
+  end
+
+  subgraph BS["ענף 2 · בלש המשמעות: על מה המכתב מדבר?<br/>&nbsp;"]
+    E1["Sentence-BERT · all-MiniLM-L6-v2<br/>כל קטע → וקטור של 384 מספרים"]
+    E2["ממוצע הקטעים ונרמול<br/>וקטור אחד לכל מכתב"]
+    subgraph BS1["2א · Ward (היררכי)"]
+      H1["איחוד הדרגתי של הזוג הקרוב<br/>→ דנדרוגרמה"]
+      H2{"חיתוך ל-k=2..8<br/>Silhouette?"}
+      H3["k=2 · Silhouette 0.189<br/>ARI 1.0"]
+      HR["מסקנה: 2 משפחות-על<br/>ייצור ואיכות 829 · שיווק ומכירה 503<br/>89.4% התאמה ל-K-Means"]
+      H1 --> H2 -- "k=2" --> H3 --> HR
+    end
+    subgraph BS2["2ב · BERTopic"]
+      T1["UMAP<br/>הקטנה ל-5 ממדים"]
+      T2["HDBSCAN<br/>אזור צפוף של 15 מכתבים לפחות"]
+      T3["מכתבים באזור דליל<br/>שיוך לנושא הקרוב"]
+      T4["c-TF-IDF<br/>מילות המפתח של כל נושא"]
+      TR["מסקנה: 20 נושאים · 9 נושאי-על<br/>98.8% התאמה לחלוקת Ward"]
+      T1 --> T2 --> T3 --> T4 --> TR
+    end
+    E3["t-SNE<br/>מפה דו-ממדית"]
+    E1 --> E2
+    E2 --> H1
+    E2 --> T1
+    E2 --> E3
+  end
+
+  subgraph BW["ענף 1 · בלש המילים: אילו מילים מבדילות?<br/>&nbsp;"]
+    W1["TF-IDF<br/>מילים וצמדי מילים · max_df=0.6 · min_df=5"]
+    W2["מטריצה: 1,332 × 19,944 מונחים"]
+    W3["K-Means עם k=2..8<br/>k-means++ · 10 אתחולים"]
+    W4{"איזה k נותן<br/>Silhouette גבוה?"}
+    W5["k=8 · Silhouette 0.145<br/>שם לכל קבוצה: 3 המילים המבדלות"]
+    W6["יציבות: 10 ריצות<br/>ARI 0.764"]
+    W7["TruncatedSVD<br/>ציור בדו-ממד"]
+    WR["מסקנה: 8 סוגי מכתבים<br/>87% מהקפיצה של 2025 הגיעו<br/>מקבוצות השיווק (C3 · C5 · C7)"]
+    W1 --> W2 --> W3 --> W4
+    W4 -- "k=8" --> W5
+    W5 --> W6
+    W5 --> W7
+    W5 --> WR
+  end
+
+  subgraph SX["שלב 4 · אימות והצלבה (טריאנגולציה)"]
+    X1["השוואת כל שיטה לנושא הרשמי של FDA"]
+    X2["השוואה בין השיטות<br/>Ward↔K-Means 89.4% · BERTopic↔Ward 98.8%<br/>BERTopic↔DeBERTa 90.4% · BERTopic↔K-Means 77.8%"]
+    X3["מסקנה: שלוש דרכים שונות<br/>מגיעות לאותה תמונה"]
+    X1 --> X3
+    X2 --> X3
+  end
+
+  subgraph ST["שלב 5 · ציר הזמן"]
+    Z1["ספירה לפי שנה וחודש<br/>כמות ואחוז לכל קטגוריה"]
+    Z2["LOWESS<br/>קו מגמה מוחלק"]
+    Z3{"יום עם 10 מכתבים<br/>או יותר?"}
+    Z4["יום מבצע: 9 ימים · 201 מכתבים<br/>61% מהקפיצה של 2025"]
+    Z5["פעילות שוטפת"]
+    Z6["Prophet: מגמה + עונתיות<br/>תחזית ל-6 חודשים"]
+    Z7{"טוב מניחוש פשוט<br/>בבדיקה לאחור (MAE)?"}
+    Z8["כן: ייצור · ייצור מורכב"]
+    Z9["לא: סה&quot;כ · שיווק · מחקר קליני<br/>רק להמחשה"]
+    Z1 --> Z2
+    Z1 --> Z3
+    Z3 -- כן --> Z4
+    Z3 -- לא --> Z5
+    Z1 --> Z6 --> Z7
+    Z7 -- כן --> Z8
+    Z7 -- לא --> Z9
+  end
+
+  subgraph SF["שלב 6 · התשובה לשאלת המחקר"]
+    F1["2021–2022 · תקופת המגפה<br/>מוצרי קורונה וג'ל חיטוי"]
+    F2["2023–2024 · תקופת הייצור<br/>cGMP: 48 → 129 מכתבים"]
+    F3["2025–2026 · תקופת המכירה ברשת<br/>GLP-1 · Telehealth<br/>ייצור מורכב 2026: 51 מתוך 54 דרך Telehealth"]
+    F1 --> F2 --> F3
+  end
+
+  Q --> A1
+  A5 --> P1
+  P2 --> W1
+  P3 --> E1
+  P4 --> C1
+  WR --> X1
+  HR --> X1
+  TR --> X2
+  CR --> X1
+  X3 --> Z1
+  Z4 --> F3
+  Z2 --> F1
+
+  classDef words fill:#EAF2FA,stroke:#2E86AB,color:#123
+  classDef sem fill:#F1EAFB,stroke:#9B5DE5,color:#213
+  classDef cls fill:#FDEDEE,stroke:#E84855,color:#311
+  classDef grn fill:#EAF7EE,stroke:#2A9D5C,color:#132
+  classDef gray fill:#F4F4F4,stroke:#888,color:#222
+  classDef res fill:#FFF6D6,stroke:#E0A800,color:#321,font-weight:bold
+  class W1,W2,W3,W4,W5,W6,W7 words
+  class E1,E2,E3,H1,H2,H3,T1,T2,T3,T4 sem
+  class C1,C2,C3,C4,C5 cls
+  class Z1,Z2,Z3,Z4,Z5,Z6,Z7,Z8,Z9,X1,X2 grn
+  class Q,A1,A2,A3,A4,A5,P1,P2,P3,P4 gray
+  class WR,HR,TR,CR,X3,F1,F2,F3 res
+  style S0 fill:#FAFAFA,stroke:#999
+  style S1 fill:#FAFAFA,stroke:#999
+  style S2 fill:#FAFAFA,stroke:#999
+  style BW fill:#F5F9FD,stroke:#2E86AB,stroke-width:2px
+  style BS fill:#F9F5FE,stroke:#9B5DE5,stroke-width:2px
+  style BC fill:#FEF6F7,stroke:#E84855,stroke-width:2px
+  style SX fill:#F4FBF6,stroke:#2A9D5C,stroke-width:2px
+  style ST fill:#F4FBF6,stroke:#2A9D5C,stroke-width:2px
+  style SF fill:#FFFBEB,stroke:#E0A800,stroke-width:2px
